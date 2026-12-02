@@ -151,6 +151,12 @@ body.has-av main{padding-bottom:110px}
 .viewer img{max-width:100%;max-height:78vh;border-radius:10px}
 .viewer .row{margin-top:14px}
 .note{border-top:1px solid var(--line);padding:10px 0;white-space:pre-wrap}.note:first-child{border-top:0}
+.fsug{display:grid;gap:6px;margin-top:8px}
+.fsug:empty{display:none}
+.fs{display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:12px;padding:6px 6px 6px 12px}
+.fs .grow{cursor:pointer;min-height:36px;display:flex;flex-direction:column;justify-content:center}
+.fs b{font-weight:650}.fs span{font-size:12.5px;color:var(--muted)}
+.fs .add{min-height:36px;padding:4px 12px;font-size:14px;background:var(--accent);color:var(--accent-ink)}
 .grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:12px}
 .stat{background:var(--card2);border-radius:12px;padding:10px 12px}
 .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
@@ -296,7 +302,7 @@ const exById=id=>ALL_EX.find(e=>e.id===id);
 
 /* ---------- state ---------- */
 function fresh(){return {profile:null,days:{},workouts:[],rest:{hours:MIN_REST,log:[]},volume:[0,0,0,0,0],nextDay:0,pressFirst:false,session:null,blocked:[],comp:{},compHandled:{},
- avatar:{on:true,snooze:{}},plan:{bed:'22:30',sleepH:8,workStart:'08:00',workEnd:'16:00',workDays:[1,2,3,4,5]},dayPlans:{},sleep:{},journal:{},projects:[],tasks:[],acts:[],actLog:[],timer:null,metro:{bpm:80,beats:4},weights:[],em:null,mtest:null,debtLog:{},debtFrom:null,scoreTab:'general',bmrAdj:0,bmrLog:[],results:{pullups:[],deadhang:[],dips:[]},prs:{},gyms:[]};}
+ avatar:{on:true,snooze:{}},plan:{bed:'22:30',sleepH:8,workStart:'08:00',workEnd:'16:00',workDays:[1,2,3,4,5]},dayPlans:{},sleep:{},journal:{},projects:[],tasks:[],acts:[],actLog:[],timer:null,metro:{bpm:80,beats:4},weights:[],foods:[],em:null,mtest:null,debtLog:{},debtFrom:null,scoreTab:'general',bmrAdj:0,bmrLog:[],results:{pullups:[],deadhang:[],dips:[]},prs:{},gyms:[]};}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s==='object'){const f=fresh();const o=Object.assign(f,s);o.results=Object.assign(fresh().results,s.results||{});while(o.volume.length<4)o.volume.push(0);return o;}}catch(e){}return fresh();}
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
@@ -739,6 +745,7 @@ function viewToday(){
    <input id="fp" placeholder="fehérje" inputmode="decimal">
    <button class="primary" type="submit">Hozzáadás</button>
   </form>
+  <div class="fsug" id="fsug"></div>
   ${d.food.length?`<ul class="list" style="margin-top:10px">${d.food.slice().reverse().map(f=>`<li><div class="grow">${esc(f.name)} <span class="muted">${fmt(f.kcal)} kcal${f.protein?' · '+String(f.protein).replace('.',',')+' g fehérje':''}</span></div><button class="x" data-a="delFood" data-v="${f.id}" aria-label="Törlés">×</button></li>`).join('')}</ul>`:'<div class="muted small" style="margin-top:10px">Még nincs bejegyzés ma.</div>'}
   ${completeBtn(k)}
  </div>
@@ -1631,6 +1638,27 @@ function errCard(err){
  <div class="card"><div class="label">Hiba</div><div class="small" style="white-space:pre-wrap;word-break:break-word">${esc(window.__lastErr)}</div>
  <button class="primary block" style="margin-top:12px" data-a="copyErr">Hiba másolása</button><div class="hint">Másold ki, és küldd el Claude-nak.</div></div>`;
 }
+/* ---------- ételtár: minden beírt étel mentődik, kereséssel újra felhasználható ---------- */
+const norm=t=>String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+function foodRemember(f){
+ const key=norm(f.name)+'|'+f.kcal+'|'+(f.protein||0);let x=S.foods.find(y=>y.key===key);
+ if(x){x.uses=(x.uses||0)+1;x.last=Date.now();}else S.foods.push({id:uid(),key,name:f.name,kcal:f.kcal,protein:f.protein||0,uses:1,last:Date.now()});
+}
+function foodMatches(q){
+ const n=norm(q),words=n.split(/\s+/).filter(Boolean),now=Date.now();
+ const score=x=>(x.uses||1)*Math.pow(.5,(now-(x.last||now))/(30*864e5));
+ return S.foods.filter(x=>{const nm=norm(x.name);return words.every(w=>nm.includes(w));})
+  .sort((a,b)=>{const an=norm(a.name).startsWith(n)?1:0,bn=norm(b.name).startsWith(n)?1:0;return (bn-an)||(score(b)-score(a));}).slice(0,6);
+}
+function updateFoodSug(){
+ const el=$('#fsug'),inp=$('#fn');if(!el||!inp)return;const q=inp.value;
+ if(!S.foods.length||(document.activeElement!==inp&&!q)){el.innerHTML='';return;}
+ const list=foodMatches(q);
+ el.innerHTML=list.map(x=>`<div class="fs"><div class="grow" data-a="foodQuick" data-v="${x.id}"><b>${esc(x.name)}</b><span>${fmt(x.kcal)} kcal${x.protein?' · '+String(x.protein).replace('.',',')+' g fehérje':''}${x.uses>1?' · '+x.uses+'×':''}</span></div>
+  <button class="add" type="button" data-a="foodQuick" data-v="${x.id}" aria-label="Hozzáadás">+</button><button class="x" type="button" data-a="foodForget" data-v="${x.id}" aria-label="Törlés a tárból">×</button></div>`).join('')
+  +(q&&!list.length?'<div class="hint">Nincs ilyen mentett étel. Add meg a kalóriát, és a hozzáadáskor elmentem.</div>':'');
+}
+
 function render(){
  avMount();
  const app=$('#app'),nav=$('#nav');
@@ -1682,6 +1710,8 @@ document.addEventListener('click',e=>{
   case 'wakeNo':stageClose();break;
   case 'stageClose':stageClose();break;
   case 'copyErr':try{navigator.clipboard.writeText(window.__lastErr||'').then(()=>toast('Kimásolva.'));}catch(e){toast('Nem sikerült, készíts képernyőképet.');}break;
+  case 'foodQuick':{const x=S.foods.find(y=>y.id===v);if(!x)return;const item={id:uid(),name:x.name,kcal:x.kcal,protein:x.protein};day().food.push(item);foodRemember(item);save();render();toast(x.name+' hozzáadva, '+fmt(x.kcal)+' kcal.');break;}
+  case 'foodForget':{const x=S.foods.find(y=>y.id===v);if(!x||!confirm(x.name+' törlése a mentett ételek közül?'))return;S.foods=S.foods.filter(y=>y.id!==v);save();updateFoodSug();break;}
   case 'mtestIntro':mtestIntro();break;
   case 'mtestStart':case 'mtestRestart':{const len=+(($('#f_mtlen')||{}).value||(S.mtest&&S.mtest.len)||14);S.mtest={start:addDays(dkey(),1),len,status:'running',created:Date.now()};save();
    stageSay(`Rendben! Holnap reggel, ${dateLong(S.mtest.start)}, az első méréssel indulunk. ${len} napig naplózunk, és a ${len+1}. reggel jön az utolsó mérés. Hajrá!`,`<button class="primary block" data-a="stageClose">Indulás</button>`);break;}
@@ -1864,7 +1894,7 @@ document.addEventListener('submit',e=>{
   const name=$('#fn').value.trim(),kcal=num($('#fk').value),p=num($('#fp').value);
   if(!name){toast('Adj meg egy megnevezést.');return;}
   if(!(kcal>=0)){toast('Add meg a kalóriát.');return;}
-  day().food.push({id:uid(),name,kcal:Math.round(kcal),protein:p>0?Math.round(p*10)/10:0});save();render();
+  const item={id:uid(),name,kcal:Math.round(kcal),protein:p>0?Math.round(p*10)/10:0};day().food.push(item);foodRemember(item);save();render();
   const n=$('#fn');if(n)n.focus();
  }else if(f==='obHobAdd'){
   const n=($('#ob_hobIn').value||'').trim();if(!n)return;const name=n.charAt(0).toUpperCase()+n.slice(1);if(!OB.hob.some(h=>h.toLowerCase()===name.toLowerCase()))OB.hob.push(name);$('#sbody').innerHTML=obHobBody();
@@ -1911,6 +1941,7 @@ document.addEventListener('submit',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='fn'){e.preventDefault();$('#fk').focus();}});
 document.addEventListener('input',e=>{
  const t=e.target;
+ if(t.id==='fn'){updateFoodSug();return;}
  if(t.id==='dayNote'){day().note=t.value;clearTimeout(window.__nt);window.__nt=setTimeout(save,400);return;}
  if(t.id==='ob_sg'){$('#sgv').textContent=fmt(+t.value);return;}
  if(t.id==='bpmRange'){setBpm(+t.value);return;}
@@ -1928,8 +1959,10 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='pImgIn'&&t.fi
  if(f.size>300*1048576&&!confirm('Ez a fájl '+Math.round(f.size/1048576)+' MB. A nagy videók gyorsan betöltik a telefon tárhelyét. Így is csatolod?'))return;
  attachBlob(t.dataset.file,f,f.name);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){tunerStop();save();return;}if(STG.el)return;S=load();autoJournal();closeSheet();dailyScene();render();setTimeout(avAuto,900);});
+document.addEventListener('focusin',e=>{if(e.target.id==='fn')updateFoodSug();});
 document.addEventListener('focusin',e=>{if(e.target.id==='dayNote'&&S.avatar.on){avPose('write');avSay({text:'Hallgatlak. Írj nyugodtan, nem nézek oda.'});setTimeout(()=>{if(AV.cur&&!AV.cur.key)avHide();},3200);}});
 document.addEventListener('focusout',e=>{if(e.target.id==='dayNote'){save();setTimeout(()=>{if(document.activeElement&&document.activeElement.id==='dayNote')return;if(AV.cur&&!AV.cur.key)avHide();avPose('cross');},150);}});
+if(S.profile&&!S.foodsSeeded){Object.keys(S.days).sort().forEach(k=>(S.days[k].food||[]).forEach(foodRemember));S.foodsSeeded=true;save();}
 if(S.profile){if(!S.session)refreshNext();autoJournal();dailyScene();}
 render();
 setTimeout(avAuto,1500);
