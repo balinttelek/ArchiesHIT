@@ -379,7 +379,8 @@ function missed(k){if(!trains())return false;const start=kdate(k).getTime(),r=du
 function fastCount(k){let n=0;for(let i=0;i<FAST_WINDOW;i++){const d=S.days[addDays(k,-i)];if(d&&d.fast)n++;}return n;}
 function fastValid(k){return !!(S.days[k]&&S.days[k].fast)&&fastCount(k)<=FAST_MAX;}
 /* Kalóriatartozás egy napra: (bevitt − cél) + (lépéscél − lépés) × kcal/lépés. Negatív = előny. */
-function dayDebt(k){const c=calc(k);return (c.eaten-c.kcalT)+(c.stepGoal-c.steps)*c.kps-c.trainToday;}
+/* Az edzés átlagos égetése már benne van a kalóriacélban (trainAvg), ezért edzésnapon nem ír jóvá külön, különben kétszer számolódna. */
+function dayDebt(k){const c=calc(k);return (c.eaten-c.kcalT)+(c.stepGoal-c.steps)*c.kps;}
 /* Lezárt napok értéke rögzül, hogy a későbbi testsúlyváltozás ne írja át a múltat. */
 function closedDebt(k){if(S.debtLog[k]==null)S.debtLog[k]=Math.round(dayDebt(k));return S.debtLog[k];}
 function debtState(){
