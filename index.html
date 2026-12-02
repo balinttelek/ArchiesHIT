@@ -489,6 +489,85 @@ function mtestCheck(){
  return null;
 }
 
+
+/* ---------- training logic ---------- */
+function dayDef(i){return i==='cal'?CAL:DAYS[i];}
+function visibleEx(i,swapDL){
+ if(i==='cal')return CAL.ex.slice();
+ const D=DAYS[i],gone=new Set(D.remove.slice(0,S.volume[i]||0));
+ if(i===0&&swapDL){gone.add('row');gone.add('shrug');gone.add('partialdl');}
+ let ex=D.ex.filter(e=>!gone.has(e.id));
+ if(i===0){const rs=gone.has('row')&&gone.has('shrug');ex=ex.filter(e=>e.id!=='deadlift'||rs);}
+ if(i===2&&S.pressFirst){const a=ex.findIndex(e=>e.id==='lateral'),b=ex.findIndex(e=>e.id==='press');if(a>-1&&b>-1){[ex[a],ex[b]]=[ex[b],ex[a]];}}
+ return ex;
+}
+function range(e){if(e.r==='sec')return {sec:true};if(e.r==='hold')return {hold:true};const [lo,hi]=e.r.split('-').map(Number);return {lo,hi};}
+function rangeText(e){const r=range(e);return r.sec?'max idő (mp)':r.hold?'statikus tartás (mp)':`${e.r} ism.`;}
+function lastEntry(id,gym,eq){
+ const m=[];for(let i=S.workouts.length-1;i>=0;i--){const e=S.workouts[i].entries[id];if(e&&e.done&&e.reps)m.push({e,gym:S.workouts[i].gym||''});}
+ return (m.find(x=>gym&&x.gym===gym&&x.e.eq===eq)||m.find(x=>x.e.eq===eq)||m[0]||{}).e||null;
+}
+/* Ajánlás: előző alkalom +1 ismétlés; ha túllépi a tartomány tetejét, súlyemelés kb. 5%-kal és vissza az aljára. */
+function recommend(e,gym,eq){
+ const r=range(e),l=lastEntry(e.id,gym,eq);
+ if(!l)return r.sec||r.hold?'Első alkalom: tarts ki, ameddig bírod.':e.bw?`Első alkalom: ahány ismétlés bukásig megy. Ha ${r.hi} fölött vagy, tegyél rá plusz súlyt.`:`Első alkalom: olyan súly, amivel ${e.r} ismétlés megy bukásig.`;
+ const w=num(l.w)||0,reps=num(l.reps)||0;
+ if(r.sec||r.hold)return `Cél: ${w?kg(w)+' kg, ':''}${reps+5} mp (múlt: ${reps} mp)`;
+ if(reps+1<=r.hi)return `Cél: ${w?kg(w)+' kg × ':''}${reps+1} ismétlés (múlt: ${w?kg(w)+' kg × ':''}${reps})`;
+ if(!w||e.bw)return `Cél: ${reps+1} ismétlés, vagy tegyél rá plusz súlyt (múlt: ${reps})`;
+ const nw=Math.max(w+1,Math.round(w*1.05/2.5)*2.5);
+ return `Cél: ${kg(nw)} kg × ${r.lo} ismétlés, súlyemelés (múlt: ${kg(w)} kg × ${reps})`;
+}
+function lastWorkout(){return S.workouts[S.workouts.length-1]||null;}
+function logRest(text){S.rest.log.push({at:Date.now(),text});if(S.rest.log.length>60)S.rest.log=S.rest.log.slice(-60);}
+function reduceAllVolume(){let any=false;S.volume=S.volume.map((v,i)=>{if(i<4&&v<DAYS[i].remove.length){any=true;return v+1;}return v;});return any;}
+
+function applyRecovery(v){
+ const k=dkey();
+ const prev=Object.keys(S.days).filter(x=>x<k&&S.days[x].recovery!=null).sort().map(x=>S.days[x].recovery);
+ day().recovery=v;
+ let low=false,high=false;const recent=[...prev.slice(-2),v];
+ if(prev.length>=7){
+  const {m,s}=meanSd(prev.slice(-28));low=v<m-s;
+  const base=prev.slice(0,-2).slice(-28);
+  if(base.length>=5&&recent.length===3){const b=meanSd(base);high=recent.every(x=>x>b.m+b.s);}
+ }else{low=v<=2;high=recent.length===3&&recent.every(x=>x===5);}
+ let msg='Regeneráció rögzítve.';
+ if(low){
+  if(S.rest.hours<MAX_REST){S.rest.hours=Math.min(MAX_REST,S.rest.hours+24);msg='Gyenge regeneráció: pihenő +24 óra (most '+dur(S.rest.hours*36e5)+').';logRest('Regeneráció '+v+'/5, pihenő +24 óra → '+S.rest.hours+' óra');}
+  else if(reduceAllVolume()){msg='A pihenő már a maximumon van, ezért a volumen csökkent minden napon.';logRest('Regeneráció '+v+'/5 maximális pihenő mellett, volumen −1 minden napon');}
+  else msg='Pihenő és volumen is a határon. Ha ez tartós, nézz rá az alvásra és az étkezésre.';
+ }else if(high&&S.rest.hours>MIN_REST){
+  const lastDown=[...S.rest.log].reverse().find(l=>l.down);
+  if(!lastDown||Date.now()-lastDown.at>=3*864e5){S.rest.hours=Math.max(MIN_REST,S.rest.hours-12);msg='Tartósan jó regeneráció: pihenő −12 óra (most '+dur(S.rest.hours*36e5)+').';logRest('3 kiemelkedő nap, pihenő −12 óra → '+S.rest.hours+' óra');S.rest.log[S.rest.log.length-1].down=true;}
+ }
+ save();return msg;
+}
+function applyWorkoutRating(i,r){
+ if(i==='cal')return 'Calisthenics edzés elmentve, a következő edzés 3 nappal később esedékes.';
+ const prev=S.workouts.filter(w=>w.scale===10&&!isCal(w)).map(w=>w.rating);
+ let low,high;
+ if(prev.length>=5){const {m,s}=meanSd(prev.slice(-20),1);low=r<m-s;high=r>m+s;}else{low=r<=4;high=r>=9;}
+ const max=DAYS[i].remove.length,v=S.volume[i]||0,nm=id=>DAYS[i].ex.find(e=>e.id===id).n;
+ if(low&&v<max){S.volume[i]=v+1;logRest(DAYS[i].name+': alacsony hatékonyság ('+r+'/10), kikerül: '+nm(DAYS[i].remove[v]));return 'Következő alkalommal kimarad: '+nm(DAYS[i].remove[v])+'.';}
+ if(high&&v>0){S.volume[i]=v-1;logRest(DAYS[i].name+': magas hatékonyság ('+r+'/10), visszakerül: '+nm(DAYS[i].remove[v-1]));return 'Következő alkalommal visszakerül: '+nm(DAYS[i].remove[v-1])+'.';}
+ return 'Edzés elmentve.';
+}
+
+/* ---------- results ---------- */
+function bestLogged(id){
+ let b=null;S.workouts.forEach(w=>{const e=w.entries[id];if(!e||!e.done||!e.reps)return;const x={w:num(e.w)||0,reps:num(e.reps)||0,k:dkey(new Date(w.at))};
+  if(!b||x.w>b.w||(x.w===b.w&&x.reps>b.reps))b=x;});return b;
+}
+function bestOf(id){const a=bestLogged(id),m=S.prs[id];if(!a)return m||null;if(!m)return a;return (m.w>a.w||(m.w===a.w&&m.reps>a.reps))?m:a;}
+function prText(id){const b=bestOf(id),e=exById(id),r=range(e);if(!b)return 'nincs adat';return (b.w?kg(b.w)+' kg × ':'')+b.reps+(r.sec||r.hold?' mp':' ism.')+' · '+dateShort(b.k);}
+const BW={pullups:{n:'Max. húzódzkodás',u:'ism.',ids:['pullup']},deadhang:{n:'Deadhang',u:'mp',ids:['deadhang']},dips:{n:'Max. tolódzkodás',u:'ism.',ids:['dipcal','dipchest','diparm']}};
+function bwBest(key){
+ let b=null;S.results[key].forEach(x=>{if(!b||x.val>b.val)b=x;});
+ S.workouts.forEach(w=>BW[key].ids.forEach(id=>{const e=w.entries[id];if(e&&e.done&&e.reps&&!(num(e.w)>0)){const v=num(e.reps);if(!b||v>b.val)b={val:v,k:dkey(new Date(w.at))};}}));
+ return b;
+}
+
 /* ---------- views ---------- */
 const $=s=>document.querySelector(s);
 function bar(v,t,noOver){const p=t>0?Math.min(100,v/t*100):0;const cls=!noOver&&v>t*1.05?'over':(v>=t*0.95?'good':'');return `<div class="bar"><i class="${cls}" style="width:${p}%"></i></div>`;}
