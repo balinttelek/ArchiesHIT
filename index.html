@@ -230,6 +230,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
+window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
 const LABELS=['Kimerült','Fáradt','Rendben','Jól','Kiváló'];
@@ -1544,6 +1545,12 @@ function autoJournal(){
  if(n)save();
 }
 
+function errCard(err){
+ const msg=(err&&err.message||String(err))+'\n'+((err&&err.stack)||'').split('\n').slice(0,4).join('\n');window.__lastErr='Fül: '+tab+'\n'+msg;
+ return `<h1>Hoppá</h1><div class="sub">Ez az oldal hibára futott, a többi fül működik.</div>
+ <div class="card"><div class="label">Hiba</div><div class="small" style="white-space:pre-wrap;word-break:break-word">${esc(window.__lastErr)}</div>
+ <button class="primary block" style="margin-top:12px" data-a="copyErr">Hiba másolása</button><div class="hint">Másold ki, és küldd el Claude-nak.</div></div>`;
+}
 function render(){
  avMount();
  const app=$('#app'),nav=$('#nav');
@@ -1551,7 +1558,7 @@ function render(){
  nav.hidden=false;
  if(!trains()&&(tab==='workout'||tab==='results'))tab='today';
  nav.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.v===(tab==='results'?'workout':tab==='settings'?'today':tab));if(b.dataset.v==='workout')b.hidden=!trains();});
- app.innerHTML=runBar()+(tab==='workout'?viewWorkout():tab==='plan'?viewPlan():tab==='work'?viewWork():tab==='acts'?viewActs():tab==='results'?viewResults():tab==='settings'?viewSettings():viewToday());
+ try{app.innerHTML=runBar()+(tab==='workout'?viewWorkout():tab==='plan'?viewPlan():tab==='work'?viewWork():tab==='acts'?viewActs():tab==='results'?viewResults():tab==='settings'?viewSettings():viewToday());}catch(err){console.error(err);app.innerHTML=errCard(err);}
  if(tab==='acts'||tab==='work')hydrateMedia();
  navDots();
  maybeAskRecovery();
@@ -1594,6 +1601,7 @@ document.addEventListener('click',e=>{
    stageSay('Csodálatos! A telefont vágd ki az ablakon, igyál egy kávét, utána konzultálunk. Csak semmi sietség. Kivéve persze, ha szeretnél visszafejlődni, akkor azonnal nyisd meg az Instagramot.'+(ln?`\n\n(${durTxt(ln.ms/6e4)} alvás.)`:''),`<button class="primary block" data-a="stageClose">Rendben</button>`);break;}
   case 'wakeNo':stageClose();break;
   case 'stageClose':stageClose();break;
+  case 'copyErr':try{navigator.clipboard.writeText(window.__lastErr||'').then(()=>toast('Kimásolva.'));}catch(e){toast('Nem sikerült, készíts képernyőképet.');}break;
   case 'mtestIntro':mtestIntro();break;
   case 'mtestStart':case 'mtestRestart':{const len=+(($('#f_mtlen')||{}).value||(S.mtest&&S.mtest.len)||14);S.mtest={start:addDays(dkey(),1),len,status:'running',created:Date.now()};save();
    stageSay(`Rendben! Holnap reggel, ${dateLong(S.mtest.start)}, az első méréssel indulunk. ${len} napig naplózunk, és a ${len+1}. reggel jön az utolsó mérés. Hajrá!`,`<button class="primary block" data-a="stageClose">Indulás</button>`);break;}
