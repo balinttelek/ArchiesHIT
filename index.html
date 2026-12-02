@@ -190,8 +190,12 @@ input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .list li:first-child{border-top:0}
 .grow{flex:1;min-width:0}
 .x{background:transparent;color:var(--muted);min-height:36px;padding:4px 10px;font-size:20px;line-height:1}
-.foodform{display:grid;grid-template-columns:1fr 76px 96px;gap:8px}
-.foodform button{grid-column:1/-1}
+.foodform{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.foodform .full{grid-column:1/-1}
+.foodform .lbl{font-size:12.5px;color:var(--muted);margin:0 0 4px 2px}
+.fprev{font-size:14px;font-weight:650;color:var(--accent);min-height:20px}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;user-select:none}
+.chk input{width:22px;height:22px;min-height:0;padding:0;accent-color:var(--accent);-webkit-appearance:auto;appearance:auto}
 .inline{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:flex;justify-content:center;z-index:40}
 nav .in{display:flex;gap:0;max-width:560px;width:100%}
@@ -740,13 +744,17 @@ function viewToday(){
  ${trains()?`<div class="card"><div class="row between"><div class="label" style="margin:0">Mai regeneráció</div><div>${rec}</div></div></div>`:''}
  <div class="card"><div class="label">Étkezés napló</div>
   <form class="foodform" data-form="food">
-   <input id="fn" placeholder="pl. banán" autocomplete="off" enterkeyhint="next">
-   <input id="fk" placeholder="kcal" inputmode="numeric">
-   <input id="fp" placeholder="fehérje" inputmode="decimal">
-   <button class="primary" type="submit">Hozzáadás</button>
+   <input id="fn" class="full" placeholder="pl. tej" autocomplete="off" enterkeyhint="next">
+   <div class="fsug full" id="fsug"></div>
+   <div class="full">${seg('funit',[['g','100 g'],['ml','100 ml'],['db','Egységnyi']],S.foodUnit||'db','mini')}</div>
+   <div><div class="lbl" id="fkl">${unitLbl('kcal',S.foodUnit||'db')}</div><input id="fk" placeholder="kcal" inputmode="decimal"></div>
+   <div><div class="lbl" id="fpl">${unitLbl('fehérje (g)',S.foodUnit||'db')}</div><input id="fp" placeholder="fehérje" inputmode="decimal"></div>
+   <div class="full"><div class="lbl" id="fal">${amountLbl(S.foodUnit||'db')}</div><input id="fa" inputmode="decimal" placeholder="${(S.foodUnit||'db')==='db'?'1':'pl. 300'}"></div>
+   <div class="fprev full" id="fprev"></div>
+   <label class="chk full"><input type="checkbox" id="fsave" ${S.foodSave?'checked':''}> Mentés az ételtárba</label>
+   <button class="primary full" type="submit">Hozzáadás</button>
   </form>
-  <div class="fsug" id="fsug"></div>
-  ${d.food.length?`<ul class="list" style="margin-top:10px">${d.food.slice().reverse().map(f=>`<li><div class="grow">${esc(f.name)} <span class="muted">${fmt(f.kcal)} kcal${f.protein?' · '+String(f.protein).replace('.',',')+' g fehérje':''}</span></div><button class="x" data-a="delFood" data-v="${f.id}" aria-label="Törlés">×</button></li>`).join('')}</ul>`:'<div class="muted small" style="margin-top:10px">Még nincs bejegyzés ma.</div>'}
+  ${d.food.length?`<ul class="list" style="margin-top:10px">${d.food.slice().reverse().map(f=>`<li><div class="grow">${esc(f.name)}${f.amount?` <span class="muted">${amountTxt(f.amount,f.unit)} ·</span>`:''} <span class="muted">${fmt(f.kcal)} kcal${f.protein?' · '+String(f.protein).replace('.',',')+' g fehérje':''}</span></div><button class="x" data-a="delFood" data-v="${f.id}" aria-label="Törlés">×</button></li>`).join('')}</ul>`:'<div class="muted small" style="margin-top:10px">Még nincs bejegyzés ma.</div>'}
   ${completeBtn(k)}
  </div>
  ${fastCard(k)}
@@ -1640,10 +1648,24 @@ function errCard(err){
 }
 /* ---------- ételtár: minden beírt étel mentődik, kereséssel újra felhasználható ---------- */
 const norm=t=>String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+const UNITS={g:{n:'100 g',a:'g'},ml:{n:'100 ml',a:'ml'},db:{n:'egység',a:'db'}};
+function unitLbl(what,u){return u==='db'?what+' / egység':what+' / '+UNITS[u].n;}
+function amountLbl(u){return u==='db'?'Mennyiség (db)':'Mennyiség ('+UNITS[u].a+')';}
+function amountTxt(a,u){return String(Math.round(a*100)/100).replace('.',',')+' '+((UNITS[u]||UNITS.db).a);}
+function factor(a,u){return u==='db'?a:a/100;}
 function foodRemember(f){
- const key=norm(f.name)+'|'+f.kcal+'|'+(f.protein||0);let x=S.foods.find(y=>y.key===key);
- if(x){x.uses=(x.uses||0)+1;x.last=Date.now();}else S.foods.push({id:uid(),key,name:f.name,kcal:f.kcal,protein:f.protein||0,uses:1,last:Date.now()});
+ const u=f.unit||'db',pk=f.perKcal!=null?f.perKcal:f.kcal,pp=f.perProt!=null?f.perProt:(f.protein||0);
+ const key=norm(f.name)+'|'+u+'|'+pk+'|'+pp;let x=S.foods.find(y=>y.key===key);
+ if(x){x.uses=(x.uses||0)+1;x.last=Date.now();if(f.amount)x.lastAmount=f.amount;}
+ else S.foods.push({id:uid(),key,name:f.name,unit:u,perKcal:pk,perProt:pp,lastAmount:f.amount||(u==='db'?1:100),uses:1,last:Date.now()});
 }
+function foodBump(x,amount){x.uses=(x.uses||0)+1;x.last=Date.now();x.lastAmount=amount;}
+function foodItem(name,u,pk,pp,amount){const f=factor(amount,u);return {id:uid(),name,unit:u,amount,perKcal:pk,perProt:pp,kcal:Math.round(pk*f),protein:Math.round(pp*f*10)/10};}
+function libKcal(x){return x.perKcal!=null?x.perKcal:x.kcal;}function libProt(x){return x.perProt!=null?x.perProt:(x.protein||0);}
+function updateFoodPrev(){const el=$('#fprev');if(!el)return;const u=$('#f_funit').value,pk=num($('#fk').value),pp=num($('#fp').value),a=num($('#fa').value)||(u==='db'?1:NaN);
+ if(!(pk>=0)||!(a>0)){el.textContent='';return;}const f=factor(a,u);el.textContent=`= ${fmt(pk*f)} kcal${pp>0?' · '+dec(pp*f,1)+' g fehérje':''}`;}
+function setFoodUnit(u){S.foodUnit=u;const g=document.querySelector('[data-seg=funit]');if(g)g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===u));const h=$('#f_funit');if(h)h.value=u;
+ const kl=$('#fkl'),pl=$('#fpl'),al=$('#fal'),fa=$('#fa');if(kl)kl.textContent=unitLbl('kcal',u);if(pl)pl.textContent=unitLbl('fehérje (g)',u);if(al)al.textContent=amountLbl(u);if(fa)fa.placeholder=u==='db'?'1':'pl. 300';updateFoodPrev();}
 function foodMatches(q){
  const n=norm(q),words=n.split(/\s+/).filter(Boolean),now=Date.now();
  const score=x=>(x.uses||1)*Math.pow(.5,(now-(x.last||now))/(30*864e5));
@@ -1654,9 +1676,9 @@ function updateFoodSug(){
  const el=$('#fsug'),inp=$('#fn');if(!el||!inp)return;const q=inp.value;
  if(!S.foods.length||(document.activeElement!==inp&&!q)){el.innerHTML='';return;}
  const list=foodMatches(q);
- el.innerHTML=list.map(x=>`<div class="fs"><div class="grow" data-a="foodQuick" data-v="${x.id}"><b>${esc(x.name)}</b><span>${fmt(x.kcal)} kcal${x.protein?' · '+String(x.protein).replace('.',',')+' g fehérje':''}${x.uses>1?' · '+x.uses+'×':''}</span></div>
-  <button class="add" type="button" data-a="foodQuick" data-v="${x.id}" aria-label="Hozzáadás">+</button><button class="x" type="button" data-a="foodForget" data-v="${x.id}" aria-label="Törlés a tárból">×</button></div>`).join('')
-  +(q&&!list.length?'<div class="hint">Nincs ilyen mentett étel. Add meg a kalóriát, és a hozzáadáskor elmentem.</div>':'');
+ el.innerHTML=list.map(x=>{const u=x.unit||'db',a=x.lastAmount||(u==='db'?1:100),f=factor(a,u);return `<div class="fs"><div class="grow" data-a="foodFill" data-v="${x.id}"><b>${esc(x.name)}</b><span>${fmt(libKcal(x))} kcal${libProt(x)?' · '+dec(libProt(x),1)+' g fehérje':''} / ${u==='db'?'egység':UNITS[u].n}${x.uses>1?' · '+x.uses+'×':''}</span></div>
+  <button class="add" type="button" data-a="foodQuick" data-v="${x.id}" aria-label="Hozzáadás">+ ${amountTxt(a,u)}</button><button class="x" type="button" data-a="foodForget" data-v="${x.id}" aria-label="Törlés a tárból">×</button></div>`;}).join('')
+  +(q&&!list.length?'<div class="hint">Nincs ilyen mentett étel.</div>':'');
 }
 
 function render(){
@@ -1710,7 +1732,9 @@ document.addEventListener('click',e=>{
   case 'wakeNo':stageClose();break;
   case 'stageClose':stageClose();break;
   case 'copyErr':try{navigator.clipboard.writeText(window.__lastErr||'').then(()=>toast('Kimásolva.'));}catch(e){toast('Nem sikerült, készíts képernyőképet.');}break;
-  case 'foodQuick':{const x=S.foods.find(y=>y.id===v);if(!x)return;const item={id:uid(),name:x.name,kcal:x.kcal,protein:x.protein};day().food.push(item);foodRemember(item);save();render();toast(x.name+' hozzáadva, '+fmt(x.kcal)+' kcal.');break;}
+  case 'foodQuick':{const x=S.foods.find(y=>y.id===v);if(!x)return;const u=x.unit||'db',a=x.lastAmount||(u==='db'?1:100);const item=foodItem(x.name,u,libKcal(x),libProt(x),a);day().food.push(item);foodBump(x,a);save();render();toast(x.name+' ('+amountTxt(a,u)+') hozzáadva, '+fmt(item.kcal)+' kcal.');break;}
+  case 'foodFill':{const x=S.foods.find(y=>y.id===v);if(!x)return;const u=x.unit||'db';$('#fn').value=x.name;setFoodUnit(u);$('#fk').value=String(libKcal(x)).replace('.',',');$('#fp').value=libProt(x)?String(libProt(x)).replace('.',','):'';
+   $('#fa').value=String(x.lastAmount||(u==='db'?1:100)).replace('.',',');$('#fsug').innerHTML='';updateFoodPrev();const fa=$('#fa');fa.focus();fa.select();break;}
   case 'foodForget':{const x=S.foods.find(y=>y.id===v);if(!x||!confirm(x.name+' törlése a mentett ételek közül?'))return;S.foods=S.foods.filter(y=>y.id!==v);save();updateFoodSug();break;}
   case 'mtestIntro':mtestIntro();break;
   case 'mtestStart':case 'mtestRestart':{const len=+(($('#f_mtlen')||{}).value||(S.mtest&&S.mtest.len)||14);S.mtest={start:addDays(dkey(),1),len,status:'running',created:Date.now()};save();
@@ -1821,6 +1845,7 @@ document.addEventListener('click',e=>{
   case 'tap':{const t=performance.now();M.taps=M.taps.filter(x=>t-x<2500);M.taps.push(t);
    if(M.taps.length>=2){const d=(M.taps[M.taps.length-1]-M.taps[0])/(M.taps.length-1);setBpm(60000/d);}break;}
   case 'seg':{const g=b.closest('.seg');g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#f_'+g.dataset.seg).value=v;
+   if(g.dataset.seg==='funit'){setFoodUnit(v);}
    if(g.dataset.seg==='avstyle'){S.avatar.style=v;save();if(AV.el)AV.el.innerHTML=avSvg(AV.pose);}
    if(g.dataset.seg==='beats'){S.metro.beats=+v;M.beat=0;save();render();}
    if(g.dataset.seg.startsWith('eq_')&&S.session){const id=g.dataset.seg.slice(3);const en=S.session.entries[id]||(S.session.entries[id]={});en.eq=v;save();
@@ -1891,10 +1916,11 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{
  const f=e.target.dataset.form;if(!f)return;e.preventDefault();
  if(f==='food'){
-  const name=$('#fn').value.trim(),kcal=num($('#fk').value),p=num($('#fp').value);
+  const name=$('#fn').value.trim(),u=$('#f_funit').value||'db',pk=num($('#fk').value),pp=num($('#fp').value)||0,a=num($('#fa').value)||(u==='db'?1:NaN);
   if(!name){toast('Adj meg egy megnevezést.');return;}
-  if(!(kcal>=0)){toast('Add meg a kalóriát.');return;}
-  const item={id:uid(),name,kcal:Math.round(kcal),protein:p>0?Math.round(p*10)/10:0};day().food.push(item);foodRemember(item);save();render();
+  if(!(pk>=0)){toast('Add meg a kalóriát.');return;}
+  if(!(a>0)){toast('Add meg a mennyiséget.');return;}
+  const item=foodItem(name,u,pk,pp>0?pp:0,a);day().food.push(item);S.foodSave=$('#fsave').checked;if(S.foodSave)foodRemember(item);save();render();toast(name+': '+fmt(item.kcal)+' kcal'+(S.foodSave?', elmentve az ételtárba.':'.'));
   const n=$('#fn');if(n)n.focus();
  }else if(f==='obHobAdd'){
   const n=($('#ob_hobIn').value||'').trim();if(!n)return;const name=n.charAt(0).toUpperCase()+n.slice(1);if(!OB.hob.some(h=>h.toLowerCase()===name.toLowerCase()))OB.hob.push(name);$('#sbody').innerHTML=obHobBody();
@@ -1938,10 +1964,11 @@ document.addEventListener('submit',e=>{
   const msg=emContinuous();save();const tr=mtestCheck();render();if(tr==='done')mtestReport();else toast(msg||'Testsúly rögzítve.');
  }
 });
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='fn'){e.preventDefault();$('#fk').focus();}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='fn'){e.preventDefault();$('#fk').focus();}if(e.key==='Enter'&&(e.target.id==='fk'||e.target.id==='fp')){e.preventDefault();$(e.target.id==='fk'?'#fp':'#fa').focus();}});
 document.addEventListener('input',e=>{
  const t=e.target;
  if(t.id==='fn'){updateFoodSug();return;}
+ if(t.id==='fk'||t.id==='fp'||t.id==='fa'){updateFoodPrev();return;}
  if(t.id==='dayNote'){day().note=t.value;clearTimeout(window.__nt);window.__nt=setTimeout(save,400);return;}
  if(t.id==='ob_sg'){$('#sgv').textContent=fmt(+t.value);return;}
  if(t.id==='bpmRange'){setBpm(+t.value);return;}
