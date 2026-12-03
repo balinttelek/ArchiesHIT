@@ -240,6 +240,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
+const APP_VER='2026.12.03 · 23';
 window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
@@ -854,7 +855,8 @@ function viewSettings(){
  <div class="card"><div class="row between"><div><div class="label" style="margin:0">Avatár</div><div class="muted small">Kérdez és emlékeztet a bal alsó sarokban</div></div>
   <button class="sm ${S.avatar.on?'primary':''}" data-a="avToggle">${S.avatar.on?'Bekapcsolva':'Kikapcsolva'}</button></div>
   <div class="field" style="margin:12px 0 0"><span>Árcsi stílusa</span>${seg('avstyle',[['anime','Anime'],['toon','Rajzfilm']],avStyle())}</div></div>
- <button class="ghost block danger" data-a="resetAll">Minden adat törlése</button>`;
+ <button class="ghost block danger" data-a="resetAll">Minden adat törlése</button>
+ <div class="hint" style="text-align:center;margin-top:14px">Verzió: ${APP_VER}</div>`;
 }
 
 
