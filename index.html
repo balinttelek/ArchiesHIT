@@ -240,7 +240,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
-const APP_VER='2026.12.04 · 24';
+const APP_VER='2026.12.04 · 25';
 window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
@@ -310,7 +310,7 @@ function fresh(){return {profile:null,days:{},workouts:[],rest:{hours:MIN_REST,l
  avatar:{on:true,snooze:{}},plan:{bed:'22:30',sleepH:8,workStart:'08:00',workEnd:'16:00',workDays:[1,2,3,4,5]},dayPlans:{},sleep:{},journal:{},projects:[],tasks:[],acts:[],actLog:[],timer:null,metro:{bpm:80,beats:4},weights:[],foods:[],em:null,mtest:null,debtLog:{},debtFrom:null,scoreTab:'general',bmrAdj:0,bmrLog:[],results:{pullups:[],deadhang:[],dips:[]},prs:{},gyms:[]};}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s==='object'){const f=fresh();const o=Object.assign(f,s);o.results=Object.assign(fresh().results,s.results||{});while(o.volume.length<4)o.volume.push(0);return o;}}catch(e){}return fresh();}
 let S=load();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function save(){try{if(typeof viewDay!=='undefined'&&viewDay&&S.profile&&viewDay<activeDay()){const k=viewDay;delete S.debtLog[k];if(S.journal[k])S.journal[k].snap=daySummary(k);}}catch(e){}try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
 let tab='today',pendingRate=null,recoveryDismissed=null;
 
 function dkey(d=new Date()){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -327,7 +327,9 @@ function activeDay(){
  if(yd&&!yd.complete&&((yd.food||[]).length||(yd.water||[]).length)&&!dayStarted(t)&&new Date().getHours()<12)return y;
  return t;
 }
-function day(k=activeDay()){if(!S.days[k])S.days[k]={steps:null,stepsAt:null,food:[],water:[],recovery:null};return S.days[k];}
+let viewDay=null;
+function curDay(){const a=activeDay();return viewDay&&viewDay<a?viewDay:a;}
+function day(k=curDay()){if(!S.days[k])S.days[k]={steps:null,stepsAt:null,food:[],water:[],recovery:null};return S.days[k];}
 const fmt=n=>Math.round(n).toLocaleString('hu-HU');
 const dec=(n,d=1)=>(+n).toFixed(d).replace('.',',');
 const kg=w=>String(Math.round(w*100)/100).replace('.',',');
@@ -375,7 +377,7 @@ function targets(P=S.profile){
  if(goalW&&P.goal!=='maintain'){const diff=P.weight-goalW;if(Math.abs(diff)<0.3)weeks=0;else if(diff*weekly>0)weeks=Math.ceil(Math.abs(diff/weekly));}
  return {bmr,mif,m,base,kps,stepGoal,trainK,trainAvg,maintGoal,rec,kcalT,waterRec,waterT,protT,protPerKg,weekly,lean,bfGoalW,goalW,weeks};
 }
-function calc(k=activeDay()){
+function calc(k=curDay()){
  const P=S.profile,d=day(k),T=targets(P);
  const steps=d.steps||0,stepK=steps*T.kps,trainToday=trains()&&trainedOn(k)?T.trainK:0,burn=T.base+stepK+trainToday;
  const stepGoalDay=T.stepGoal;
@@ -620,8 +622,14 @@ function morningCard(){
   <form class="inline" data-form="morningW"><input id="mwIn" inputmode="decimal" placeholder="Testsúly (kg)"><button class="sm primary" type="submit">Mentés</button></form>
   ${run?'<div class="hint">A teszt alatt minden reggel kötelező. Ha egy nap kimarad, a teszt újraindul.</div>':''}</div>`;
 }
+function pastWeightCard(k){
+ const w=weightOn(k);
+ return `<div class="card"><div class="row between"><div class="label" style="margin:0">Reggeli mérés</div><div class="mid">${w!=null?dec(w)+' kg':'<span class="muted small">nincs</span>'}</div></div>
+  <form class="inline" data-form="editW"><input id="ewIn" inputmode="decimal" placeholder="${w!=null?'Javítás (kg)':'Testsúly (kg)'}"><button class="sm" type="submit">${w!=null?'Javítás':'Mentés'}</button></form>
+  ${w!=null&&!(S.mtest&&S.mtest.status==='running'&&k>=S.mtest.start&&k<=addDays(S.mtest.start,S.mtest.len))?'<button class="sm ghost danger" style="margin-top:8px" data-a="delWeightDay">Mérés törlése</button>':''}</div>`;
+}
 function completeBtn(k){const d=day(k),t=S.mtest,run=t&&t.status==='running'&&k>=t.start&&k<addDays(t.start,t.len);
- return `<button class="${d.complete?'toggle on':run?'primary':''} block" style="margin-top:10px" data-a="dayComplete">${d.complete?'✓ Mindent beírtam'+(k===dkey()?' ma':''):(k===dkey()?'Mindent beírtam ma':'Mindent beírtam, lezárom a napot')+(run?' (a teszthez kötelező)':'')}</button>`;}
+ return `<button class="${d.complete?'toggle on':run?'primary':''} block" style="margin-top:10px" data-a="dayComplete">${d.complete?'✓ Mindent beírtam'+(k===dkey()?' ma':''):(k===dkey()?'Mindent beírtam ma':k<activeDay()?'Mindent beírtam erre a napra':'Mindent beírtam, lezárom a napot')+(run?' (a teszthez kötelező)':'')}</button>`;}
 function mtestReport(){
  const t=S.mtest;if(!t||!t.result)return;const r=t.result,P=S.profile;
  const nonFat=Math.round(r.lean*100),dir=r.dW<0?'fogytál':'híztál';
@@ -724,17 +732,22 @@ function goalLine(c){
  return `<div style="margin-top:10px">Hozzávetőleges időtartam a cél eléréséig: <b>${c.weeks} hét</b>.</div><div class="hint">${dec(S.profile.weight)} → ${dec(c.goalW)} kg, kb. ${dec(Math.abs(c.weekly),2)} kg/hét</div>`;
 }
 function viewToday(){
- const k=activeDay(),c=calc(k),d=day(k),rem=c.kcalT-c.eaten,prev=k!==dkey();
+ const act=activeDay(),k=curDay(),edit=k<act,c=calc(k),d=day(k),rem=c.kcalT-c.eaten,prev=!edit&&k!==dkey();
  const rec=d.recovery!=null?`${d.recovery}/5 · ${LABELS[d.recovery-1]}`:`<button class="sm" data-a="askRecovery">Megadás</button>`;
  return `<button class="profbtn" data-a="tab" data-v="settings"><span class="pic">${esc((S.profile.name||'?').trim().charAt(0).toUpperCase()||'?')}</span><div class="grow"><b>Profilom</b><div class="muted small">${esc(S.profile.name||'Adataid, céljaid, beállítások')}</div></div><span class="muted">›</span></button>
- <h1>${prev?'Nyitott nap':'Ma'}</h1><div class="sub">${dateLong(k)}</div>
+ <div class="daynav" style="margin:4px 0 0"><button class="sm" data-a="viewDay" data-v="-1" aria-label="Előző nap">‹</button>
+  <div style="text-align:center"><h1 style="margin:0">${edit?'Szerkesztés':prev?'Nyitott nap':'Ma'}</h1><div class="muted small">${dateLong(k)}</div></div>
+  <button class="sm" data-a="viewDay" data-v="1" aria-label="Következő nap" ${edit?'':'disabled style="opacity:.3"'}>›</button></div>
+ ${edit?`<button class="sm ghost block" style="margin:10px 0 12px" data-a="viewDay" data-v="0">Vissza a mai naphoz</button>
+  <div class="card alert"><div class="small"><b class="c-warn">Korábbi nap szerkesztése.</b> Minden módosítás azonnal mentődik, és a statisztikák, a kalóriatartozás és a napi összesítés is frissül.</div></div>
+  ${pastWeightCard(k)}`:'<div style="height:12px"></div>'}
  ${prev?`<div class="card alert"><div class="small"><b class="c-warn">Ez még a ${esc(dateLong(k))} napod.</b> Éjfél után sem zárom le magától: amit most beírsz, ide kerül. Ha végeztél, nyomd meg az étkezésnapló alján: <b>Mindent beírtam</b>.</div></div>`:''}
- ${sunBanner()}
- ${morningCard()}
- ${adherenceCard()}
- ${debtCard()}
+ ${edit?'':sunBanner()}
+ ${edit?'':morningCard()}
+ ${edit?'':adherenceCard()}
+ ${edit?'':debtCard()}
  <div class="card"><div class="label">Kalória · ${c.G.n}${d.fast?' · böjtnap':''}</div>
-  <div class="big">${fmt(Math.abs(rem))}</div><div class="muted small">${rem>=0?'kcal maradt a mai célig':'kcal a mai cél fölött'}</div>
+  <div class="big">${fmt(Math.abs(rem))}</div><div class="muted small">${rem>=0?(edit?'kcal maradt a napi célig':'kcal maradt a mai célig'):(edit?'kcal a napi cél fölött':'kcal a mai cél fölött')}</div>
   ${bar(c.eaten,c.kcalT)}
   <div class="grid2">
    <div class="stat"><span>Napi cél</span><b>${fmt(c.kcalT)}</b><span>${S.profile.kcalOverride?'kézi érték':'ajánlott'} · bevitt ${fmt(c.eaten)}</span></div>
@@ -753,8 +766,8 @@ function viewToday(){
  <div class="card"><div class="row wrap" style="gap:8px">
   <button class="sm" data-a="water" data-v="200">+2 dl</button><button class="sm" data-a="water" data-v="300">+3 dl</button><button class="sm" data-a="water" data-v="500">+5 dl</button>
   <button class="sm" data-a="waterCustom">Egyéni</button>${d.water.length?'<button class="sm ghost" data-a="waterUndo">Visszavon</button>':''}</div></div>
- ${trains()?workoutCard():''}
- ${trains()?`<div class="card"><div class="row between"><div class="label" style="margin:0">Mai regeneráció</div><div>${rec}</div></div></div>`:''}
+ ${trains()&&!edit?workoutCard():''}
+ ${trains()&&!edit?`<div class="card"><div class="row between"><div class="label" style="margin:0">Mai regeneráció</div><div>${rec}</div></div></div>`:''}
  <div class="card"><div class="label">Étkezés napló</div>
   <form class="foodform" data-form="food">
    <input id="fn" class="full" placeholder="pl. tej" autocomplete="off" enterkeyhint="next">
@@ -1747,7 +1760,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(!b)return;
  const a=b.dataset.a,v=b.dataset.v,d=day();
  switch(a){
-  case 'tab':tab=v;if(v==='plan')planView='day';if(v!=='acts'){if(M.on)metroStop();tunerStop();}render();window.scrollTo(0,0);break;
+  case 'tab':if(v!=='today')viewDay=null;tab=v;if(v==='plan')planView='day';if(v!=='acts'){if(M.on)metroStop();tunerStop();}render();window.scrollTo(0,0);break;
   case 'obNext':obNext();break;
   case 'obFinish':obFinish();break;
   case 'obCancel':OB=null;stageClose();break;
@@ -1768,7 +1781,9 @@ document.addEventListener('click',e=>{
   case 'mtestStop':if(confirm('Megszakítod a fenntartási tesztet?')){S.mtest.status='failed';S.mtest.why='kézzel megszakítva';S.mtest.failShown=true;save();render();}break;
   case 'mtestDismiss':stageClose();break;
   case 'mtestShow':mtestReport();break;
-  case 'dayComplete':{const k=activeDay(),d=day(k);d.complete=!d.complete;if(d.complete&&S.forceOpen===k)S.forceOpen=null;save();render();if(d.complete){toast(k===dkey()?'Nap lezárva. Köszönöm!':dateLong(k)+' lezárva.');const tr=mtestCheck();if(tr==='done')mtestReport();}break;}
+  case 'viewDay':{const a=activeDay();if(+v===0)viewDay=null;else{const n=addDays(curDay(),+v);viewDay=n>=a?null:n;}render();window.scrollTo(0,0);break;}
+  case 'delWeightDay':{const k=curDay();if(!confirm(dateLong(k)+' mérésének törlése?'))return;S.weights=S.weights.filter(x=>x.k!==k);save();render();break;}
+  case 'dayComplete':{const k=curDay(),d=day(k);d.complete=!d.complete;if(d.complete&&S.forceOpen===k)S.forceOpen=null;save();render();if(d.complete){toast(k===dkey()?'Nap lezárva. Köszönöm!':dateLong(k)+' lezárva.');const tr=mtestCheck();if(tr==='done')mtestReport();}break;}
   case 'confYes':{const d=day(v);d.complete=true;save();stageClose();const tr=mtestCheck();if(tr==='done')mtestReport();else if(!dailyScene())render();break;}
   case 'confEdit':S.forceOpen=v;save();stageClose();tab='today';render();window.scrollTo(0,0);toast(dateLong(v)+' nyitva: írd be, ami hiányzik, majd zárd le.');break;
   case 'confNo':{const t=S.mtest;if(t&&t.status==='running'){t.status='failed';t.why=dateLong(v)+' hiányosan lett naplózva';t.failedAt=Date.now();t.failShown=true;}save();stageClose();mtestFailScene();break;}
@@ -1907,7 +1922,7 @@ document.addEventListener('click',e=>{
    const W_=num(w)||0,R=Math.round(num(reps));if(!(R>0)){toast('Érvénytelen ismétlésszám.');return;}
    S.prs[v]={w:W_,reps:R,k:dkey()};save();render();toast('Rekord rögzítve.');break;}
   case 'toggleCreatine':d.creatine=!d.creatine;save();render();break;
-  case 'toggleFast':{if(!d.fast&&fastCount(dkey())>=FAST_MAX&&!confirm('Ez már a '+(FAST_MAX+1)+'. böjtnap 14 napon belül, nem javít a statisztikán. Így is jelölöd?'))return;
+  case 'toggleFast':{if(!d.fast&&fastCount(curDay())>=FAST_MAX&&!confirm('Ez már a '+(FAST_MAX+1)+'. böjtnap 14 napon belül, nem javít a statisztikán. Így is jelölöd?'))return;
    if(!d.fast&&d.food.length&&!confirm('Ma már naplóztál ételt. Biztosan böjtnap?'))return;d.fast=!d.fast;save();render();break;}
   case 'pasteSteps':{if(!navigator.clipboard||!navigator.clipboard.readText){toast('A vágólap itt nem érhető el, írd be kézzel.');return;}
    navigator.clipboard.readText().then(t=>{const n=Math.round(num((t||'').trim()));if(!isFinite(n)||n<0||n>100000){toast('A vágólapon nincs lépésszám.');return;}const dd=day();dd.steps=n;dd.stepsAt=Date.now();save();render();toast(fmt(n)+' lépés beillesztve.');}).catch(()=>toast('Nem sikerült a vágólapot olvasni.'));break;}
@@ -1981,6 +1996,10 @@ document.addEventListener('submit',e=>{
  }else if(f==='block'){
   const k=$('#blockIn').value;if(!k){toast('Válassz dátumot.');return;}
   if(!S.blocked.includes(k))S.blocked.push(k);save();render();
+ }else if(f==='editW'){
+  const k=curDay(),w=num($('#ewIn').value);if(!(w>=30&&w<=300)){toast('Érvénytelen testsúly.');return;}
+  const t=S.mtest;if(weightOn(k)==null&&t&&t.status==='running'&&k>=t.start&&k<=addDays(t.start,t.len)){toast('A teszt alatt egy kihagyott reggeli mérés utólag nem pótolható, csak javítható.');return;}
+  S.weights=S.weights.filter(x=>x.k!==k);S.weights.push({k,kg:Math.round(w*10)/10});const latest=S.weights.slice().sort((a,b)=>a.k<b.k?1:-1)[0];S.profile.weight=latest.kg;save();render();toast('Mérés mentve.');
  }else if(f==='morningW'){
   const w=num($('#mwIn').value);if(!(w>=30&&w<=300)){toast('Érvénytelen testsúly.');return;}
   const k=dkey();S.weights=S.weights.filter(x=>x.k!==k);S.weights.push({k,kg:Math.round(w*10)/10});
