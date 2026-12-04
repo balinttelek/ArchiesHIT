@@ -242,7 +242,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
-const APP_VER='2026.12.04 · 27';
+const APP_VER='2026.12.04 · 28';
 window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
@@ -601,6 +601,36 @@ function bar(v,t,noOver){const p=t>0?Math.min(100,v/t*100):0;const cls=!noOver&&
 function pctCls(p){return p>=.8?'good':p>=.5?'warn':'bad';}
 function seg(name,opts,val,extra=''){return `<div class="seg ${extra}" data-seg="${name}">${opts.map(([v,l])=>`<button type="button" data-a="seg" data-v="${v}" class="${v===val?'on':''}">${l}</button>`).join('')}</div><input type="hidden" id="f_${name}" value="${val||''}">`;}
 
+/* Fenntartás a mentett napokból: a leghosszabb (holtversenyben a legutóbbi) egymást követő napsor,
+   ahol minden napnak van reggeli mérése és naplózott étkezése, és az utolsó nap utáni reggelen is volt mérés. Minimum 5 nap. */
+const SAVED_MIN=5;
+function foodDay(k){const d=S.days[k];return !!(d&&((d.food||[]).length||d.fast));}
+function savedRuns(){
+ const open=activeDay(),runs=[];let cur=null;
+ for(let i=90;i>=1;i--){const k=addDays(open,-i);const ok=foodDay(k)&&weightOn(k)!=null&&weightOn(addDays(k,1))!=null;
+  if(ok){if(!cur)cur={a:k,b:k,n:0};cur.b=k;cur.n++;}else if(cur){runs.push(cur);cur=null;}}
+ if(cur)runs.push(cur);return runs;
+}
+function bestRun(){const r=savedRuns();if(!r.length)return null;return r.reduce((x,y)=>y.n>=x.n?y:x);}
+function savedScene(){
+ const run=bestRun();if(!run||run.n<SAVED_MIN){toast('Legalább '+SAVED_MIN+' egymást követő nap kell, reggeli méréssel és naplózott étkezéssel.');return;}
+ const days=[];for(let k=run.a;k<=run.b;k=addDays(k,1))days.push(k);
+ stageOpen('cross','sm');
+ stageSay(`Találtam ${run.n} egymást követő mentett napot (${dateShort(run.a)} – ${dateShort(run.b)}). Ha ezeken a napokon mindent beírtál, ebből kiszámolom a fenntartásodat. Minél több a nap, annál pontosabb.`,
+ `<div class="card"><ul class="list small">${days.map(k=>{const d=S.days[k];return `<li><div class="grow">${dateLong(k)}</div><div>${dec(weightOn(k))} kg · ${fmt((d.food||[]).reduce((a,f)=>a+(f.kcal||0),0))} kcal${d.complete?' · ✓':''}</div></li>`;}).join('')}
+  <li><div class="grow">${dateLong(addDays(run.b,1))} reggel</div><div>${dec(weightOn(addDays(run.b,1)))} kg</div></li></ul>
+  <div class="hint">Ha valamelyik nap kalóriája nem stimmel, előbb javítsd ki a Ma oldalon a ‹ nyíllal visszalépve.</div></div>
+  <button class="primary block" data-a="savedCalc">Mindent beírtam, számolj</button><button class="skip" data-a="stageClose">Mégse</button>`);
+}
+function savedCalc(){
+ const run=bestRun();if(!run||run.n<SAVED_MIN)return;
+ for(let k=run.a;k<=run.b;k=addDays(k,1))day(k).complete=true;
+ const end=addDays(run.b,1),r=emWindow(run.a,end,true);if(r.err){toast(r.err);return;}
+ const prevEm=S.em;S.em=null; // a mentett napok számítása a képletből indul, hogy ugyanazokat a napokat ne számolja kétszer
+ const prior={mult:1,se:.12},m=emUpdate(r,'saved');if(!S.em)S.em=prevEm;S.em.last=dkey();
+ S.mtest={start:run.a,len:run.n,status:'done',src:'saved',doneAt:Date.now(),result:{...r,prior,mult:m,se:S.em.se,tdee:m*r.pred1,tdeeSe:S.em.se*r.pred1,bmr:m*r.mif}};
+ save();mtestReport();
+}
 function mtestCard(){
  const t=S.mtest,T=targets();
  const acc=S.em?`±${fmt(S.em.se*T.maintGoal)} kcal`:'±300 kcal körül (csak képlet)';
@@ -611,9 +641,11 @@ function mtestCard(){
  const res=t&&t.status==='done'?t.result:null;
  return `<div class="card"><div class="label">Fenntartási teszt</div>
   <div class="small">A becslésed pontossága most: <b>${acc}</b>. A teszt alatt minden ételt naplózol és reggelente méred magad, ebből Árcsi kiszámolja a valós fenntartásodat.</div>
-  ${res?`<div class="small" style="margin-top:8px">Legutóbbi teszt (${dateShort(t.start)}): <b>${fmt(res.tdee)} kcal</b> fenntartás, BMR <b>${fmt(res.bmr)} kcal</b>. <button class="sm ghost" data-a="mtestShow" style="margin-left:4px">Jelentés</button></div>`:''}
+  ${res?`<div class="small" style="margin-top:8px">${t.src==='saved'?'Mentett napokból':'Legutóbbi teszt'} (${dateShort(t.start)}, ${t.len} nap): <b>${fmt(res.tdee)} kcal</b> fenntartás, BMR <b>${fmt(res.bmr)} kcal</b>. <button class="sm ghost" data-a="mtestShow" style="margin-left:4px">Jelentés</button></div>`:''}
   ${t&&t.status==='failed'?`<div class="hint c-bad">Az előző teszt megszakadt: ${esc(t.why||'')}.</div>`:''}
-  <button class="primary block" style="margin-top:12px" data-a="mtestIntro">Fenntartási teszt indítása</button></div>`;
+  ${(()=>{const br=bestRun();return br&&br.n>=SAVED_MIN?`<button class="primary block" style="margin-top:12px" data-a="savedScene">Számítás a mentett napokból (${br.n} nap)</button>`
+   :`<div class="hint" style="margin-top:10px">A mentett napokból is számolhatok, ha legalább ${SAVED_MIN} egymást követő napod van reggeli méréssel és naplózott étkezéssel${br?` (most a leghosszabb: ${br.n} nap)`:''}.</div>`;})()}
+  <button class="${bestRun()&&bestRun().n>=SAVED_MIN?'':'primary '}block" style="margin-top:8px" data-a="mtestIntro">Fenntartási teszt indítása</button></div>`;
 }
 function morningCard(){
  const k=dkey(),w=weightOn(k),t=S.mtest,run=t&&t.status==='running'&&k>=t.start&&k<=addDays(t.start,t.len);
@@ -624,11 +656,21 @@ function morningCard(){
   <form class="inline" data-form="morningW"><input id="mwIn" inputmode="decimal" placeholder="Testsúly (kg)"><button class="sm primary" type="submit">Mentés</button></form>
   ${run?'<div class="hint">A teszt alatt minden reggel kötelező. Ha egy nap kimarad, a teszt újraindul.</div>':''}</div>`;
 }
+function pastTotalsCard(k){
+ const d=day(k),kc=(d.food||[]).reduce((a,f)=>a+(f.kcal||0),0),pr=(d.food||[]).reduce((a,f)=>a+(f.protein||0),0);
+ return `<div class="card"><div class="label">Napi összesítő átírása</div>
+  <div class="small">Ha az aznapi tételek nem stimmelnek, itt közvetlenül megadhatod a nap valós összesítőjét. A különbséget egy „Kézi korrekció” tétel rendezi.</div>
+  <form data-form="dayTotals" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+   <div><div class="lbl small muted">Kalória (kcal)</div><input id="dtK" inputmode="decimal" value="${Math.round(kc)}"></div>
+   <div><div class="lbl small muted">Fehérje (g)</div><input id="dtP" inputmode="decimal" value="${String(Math.round(pr*10)/10).replace('.',',')}"></div>
+   <button class="sm" type="submit" style="grid-column:1/-1">Összesítő mentése</button></form>
+  <div class="hint">Saját felelősségre: a statisztikák, a kalóriatartozás és a fenntartás-becslés ezzel az értékkel számol.</div></div>`;
+}
 function pastWeightCard(k){
  const w=weightOn(k);
  return `<div class="card"><div class="row between"><div class="label" style="margin:0">Reggeli mérés</div><div class="mid">${w!=null?dec(w)+' kg':'<span class="muted small">nincs</span>'}</div></div>
   <form class="inline" data-form="editW"><input id="ewIn" inputmode="decimal" placeholder="${w!=null?'Javítás (kg)':'Testsúly (kg)'}"><button class="sm" type="submit">${w!=null?'Javítás':'Mentés'}</button></form>
-  ${w!=null&&!(S.mtest&&S.mtest.status==='running'&&k>=S.mtest.start&&k<=addDays(S.mtest.start,S.mtest.len))?'<button class="sm ghost danger" style="margin-top:8px" data-a="delWeightDay">Mérés törlése</button>':''}</div>`;
+  ${w!=null?'<button class="sm ghost danger" style="margin-top:8px" data-a="delWeightDay">Mérés törlése</button>':''}</div>`;
 }
 function completeBtn(k){const d=day(k),t=S.mtest,run=t&&t.status==='running'&&k>=t.start&&k<addDays(t.start,t.len);
  return `<button class="${d.complete?'toggle on':run?'primary':''} block" style="margin-top:10px" data-a="dayComplete">${d.complete?'✓ Mindent beírtam'+(k===dkey()?' ma':''):(k===dkey()?'Mindent beírtam ma':k<activeDay()?'Mindent beírtam erre a napra':'Mindent beírtam, lezárom a napot')+(run?' (a teszthez kötelező)':'')}</button>`;}
@@ -636,7 +678,7 @@ function mtestReport(){
  const t=S.mtest;if(!t||!t.result)return;const r=t.result,P=S.profile;
  const nonFat=Math.round(r.lean*100),dir=r.dW<0?'fogytál':'híztál';
  stageOpen('cross','sm');
- stageSay(`Kész a teszt! A naplózott adataid alapján, ${r.tdays} edzésnappal és napi átlag ${fmt(Math.round(r.steps/100)*100)} lépéssel a becsült fenntartásod ${fmt(Math.round(r.tdee/10)*10)} kcal.\n\nA becsült BMR-ed ennyi: ${fmt(Math.round(r.bmr/10)*10)} kcal.`,
+ stageSay(`${t.src==='saved'?'Kész a számítás '+t.len+' mentett napból!':'Kész a teszt!'} A naplózott adataid alapján, ${r.tdays} edzésnappal és napi átlag ${fmt(Math.round(r.steps/100)*100)} lépéssel a becsült fenntartásod ${fmt(Math.round(r.tdee/10)*10)} kcal.\n\nA becsült BMR-ed ennyi: ${fmt(Math.round(r.bmr/10)*10)} kcal.`,
  `<div class="card"><div class="label">Részletek</div><ul class="list small">
   <li><div class="grow">Időszak</div><div>${r.days} nap, ${r.complete} teljesen naplózva</div></li>
   <li><div class="grow">Átlagos bevitel</div><div>${fmt(r.intake)} kcal/nap</div></li>
@@ -646,7 +688,7 @@ function mtestReport(){
   <li><div class="grow">Képlet szerint</div><div>${fmt(r.pred1*r.prior.mult)} kcal</div></li>
   <li><div class="grow"><b>Végső becslés</b></div><div><b>${fmt(r.tdee)} ± ${fmt(r.tdeeSe)} kcal</b></div></li></ul>
   <div class="hint">Ha minden ${dir} kiló zsír lett volna, ${fmt(r.naive)} kcal jönne ki. A súlyváltozás egy része víz, glikogén és izom, ezért ennél kevesebb energiát jelent: kb. ${fmt(r.rho)} kcal/kg. A mérések napi ingadozása miatt az app a képlettel súlyozva átlagol, a pontosabb mérés többet számít.</div></div>
- ${t.len<14?`<div class="card"><div class="small">5 nap alatt a napi súlyingadozás (víz, só, bélsártartalom) akkora, hogy az eredmény csak durva becslés. Egy 14 napos teszt ±150 kcal pontos, és ugyanígy indítható a Profilomból.</div></div>`:''}
+ ${t.len<14?`<div class="card"><div class="small">${t.len} nap alatt a napi súlyingadozás (víz, só, bélsártartalom) akkora, hogy az eredmény csak durva becslés. 14 nap már kb. ±150 kcal pontos. A becslés innentől a reggeli mérésekkel hetente tovább finomodik.</div></div>`:''}
  <button class="primary block" data-a="stageClose">Rendben, ezzel számolok</button>`);
 }
 
@@ -741,8 +783,9 @@ function viewToday(){
   <div style="text-align:center"><h1 style="margin:0">${edit?'Szerkesztés':prev?'Nyitott nap':'Ma'}</h1><div class="muted small">${dateLong(k)}</div></div>
   <button class="sm" data-a="viewDay" data-v="1" aria-label="Következő nap" ${edit?'':'disabled style="opacity:.3"'}>›</button></div>
  ${edit?`<button class="sm ghost block" style="margin:10px 0 12px" data-a="viewDay" data-v="0">Vissza a mai naphoz</button>
-  <div class="card alert"><div class="small"><b class="c-warn">Korábbi nap szerkesztése.</b> Minden módosítás azonnal mentődik, és a statisztikák, a kalóriatartozás és a napi összesítés is frissül.</div></div>
-  ${pastWeightCard(k)}`:'<div style="height:12px"></div>'}
+  <div class="card alert"><div class="small"><b class="c-warn">Korábbi nap szerkesztése, saját felelősségre.</b> Minden adat átírható: ételek, kalória, lépés, víz, mérés. A módosítás azonnal mentődik, és a statisztikák, a kalóriatartozás, a fenntartás-becslés és a napi összesítés is frissül.</div></div>
+  ${pastWeightCard(k)}
+  ${pastTotalsCard(k)}`:'<div style="height:12px"></div>'}
  ${prev?`<div class="card alert"><div class="small"><b class="c-warn">Ez még a ${esc(dateLong(k))} napod.</b> Éjfél után sem zárom le magától: amit most beírsz, ide kerül. Ha végeztél, nyomd meg az étkezésnapló alján: <b>Mindent beírtam</b>.</div></div>`:''}
  ${edit?'':sunBanner()}
  ${edit?'':morningCard()}
@@ -782,7 +825,8 @@ function viewToday(){
    <label class="chk full"><input type="checkbox" id="fsave" ${S.foodSave?'checked':''}> Mentés az ételtárba</label>
    <button class="primary full" type="submit">Hozzáadás</button>
   </form>
-  ${d.food.length?`<ul class="list" style="margin-top:10px">${d.food.slice().reverse().map(f=>`<li><div class="grow">${esc(f.name)}${f.amount?` <span class="muted">${amountTxt(f.amount,f.unit)} ·</span>`:''} <span class="muted">${fmt(f.kcal)} kcal${f.protein?' · '+String(f.protein).replace('.',',')+' g fehérje':''}</span></div><button class="x" data-a="delFood" data-v="${f.id}" aria-label="Törlés">×</button></li>`).join('')}</ul>`:'<div class="muted small" style="margin-top:10px">Még nincs bejegyzés ma.</div>'}
+  ${d.food.length?`<ul class="list" style="margin-top:10px">${d.food.slice().reverse().map(f=>`<li><div class="grow" data-a="editFood" data-v="${f.id}" style="cursor:pointer">${esc(f.name)}${f.amount?` <span class="muted">${amountTxt(f.amount,f.unit)} ·</span>`:''} <span class="muted">${fmt(f.kcal)} kcal${f.protein?' · '+String(f.protein).replace('.',',')+' g fehérje':''}</span></div><button class="x" data-a="delFood" data-v="${f.id}" aria-label="Törlés">×</button></li>`).join('')}</ul>`:'<div class="muted small" style="margin-top:10px">Még nincs bejegyzés ma.</div>'}
+  ${d.food.length?'<div class="hint">Egy tételre koppintva átírhatod a kalóriáját és a fehérjéjét.</div>':''}
   ${completeBtn(k)}
  </div>
  ${fastCard(k)}
@@ -1808,6 +1852,11 @@ document.addEventListener('click',e=>{
   case 'mtestStop':if(confirm('Megszakítod a fenntartási tesztet?')){S.mtest.status='failed';S.mtest.why='kézzel megszakítva';S.mtest.failShown=true;save();render();}break;
   case 'mtestDismiss':stageClose();break;
   case 'mtestShow':mtestReport();break;
+  case 'savedScene':savedScene();break;
+  case 'savedCalc':savedCalc();break;
+  case 'editFood':{const f=d.food.find(x=>x.id===v);if(!f)return;const kc=prompt(f.name+': kalória (kcal)',String(f.kcal));if(kc===null)return;const nk=num(kc);if(!isFinite(nk)){toast('Érvénytelen szám.');return;}
+   const pr=prompt(f.name+': fehérje (g)',String(f.protein||0).replace('.',','));if(pr===null)return;const np=num(pr);
+   f.kcal=Math.round(nk);f.protein=isFinite(np)&&np>0?Math.round(np*10)/10:0;f.manual=true;save();render();toast('Tétel átírva.');break;}
   case 'doUpdate':doUpdate();break;
   case 'viewDay':{const a=activeDay();if(+v===0)viewDay=null;else{const n=addDays(curDay(),+v);viewDay=n>=a?null:n;}render();window.scrollTo(0,0);break;}
   case 'delWeightDay':{const k=curDay();if(!confirm(dateLong(k)+' mérésének törlése?'))return;S.weights=S.weights.filter(x=>x.k!==k);save();render();break;}
@@ -2024,9 +2073,14 @@ document.addEventListener('submit',e=>{
  }else if(f==='block'){
   const k=$('#blockIn').value;if(!k){toast('Válassz dátumot.');return;}
   if(!S.blocked.includes(k))S.blocked.push(k);save();render();
+ }else if(f==='dayTotals'){
+  const k=curDay(),dd=day(k),tk=num($('#dtK').value),tp=num($('#dtP').value);if(!(tk>=0)){toast('Érvénytelen kalória.');return;}
+  dd.food=(dd.food||[]).filter(x=>x.id!=='corr'+k);const sk=dd.food.reduce((a,x)=>a+(x.kcal||0),0),sp=dd.food.reduce((a,x)=>a+(x.protein||0),0);
+  const dk=Math.round(tk-sk),dp=isFinite(tp)?Math.round((tp-sp)*10)/10:0;
+  if(dk||dp)dd.food.push({id:'corr'+k,name:'Kézi korrekció',kcal:dk,protein:dp,manual:true});save();render();toast('Napi összesítő: '+fmt(tk)+' kcal.');
  }else if(f==='editW'){
   const k=curDay(),w=num($('#ewIn').value);if(!(w>=30&&w<=300)){toast('Érvénytelen testsúly.');return;}
-  const t=S.mtest;if(weightOn(k)==null&&t&&t.status==='running'&&k>=t.start&&k<=addDays(t.start,t.len)){toast('A teszt alatt egy kihagyott reggeli mérés utólag nem pótolható, csak javítható.');return;}
+  const t=S.mtest;if(weightOn(k)==null&&t&&t.status==='running'&&k>=t.start&&k<=addDays(t.start,t.len)&&!confirm('Utólag pótolt mérés a teszt alatt: csak akkor írd be, ha aznap reggel tényleg így mérted. Folytatod?'))return;
   S.weights=S.weights.filter(x=>x.k!==k);S.weights.push({k,kg:Math.round(w*10)/10});const latest=S.weights.slice().sort((a,b)=>a.k<b.k?1:-1)[0];S.profile.weight=latest.kg;save();render();toast('Mérés mentve.');
  }else if(f==='morningW'){
   const w=num($('#mwIn').value);if(!(w>=30&&w<=300)){toast('Érvénytelen testsúly.');return;}

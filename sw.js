@@ -1,5 +1,5 @@
 // Offline működés: a lap mindig a hálózatról jön (gyorsítótár megkerülésével), ha nincs net, a tárolt változat.
-const CACHE='golden-mean-v27';
+const CACHE='golden-mean-v28';
 const FILES=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)));self.skipWaiting();});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))));self.clients.claim();});
