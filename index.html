@@ -240,7 +240,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
-const APP_VER='2026.12.04 · 25';
+const APP_VER='2026.12.04 · 26';
 window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
@@ -1637,12 +1637,31 @@ function couchAnswer(text){
  const r=COUCH_REPLY[text]||(/barát|család|anyu|apu|szerelm|párom|feleség|férj/i.test(text)?'Ez a legfontosabb. Élvezd, a telefon várhat.':'Értem. Érezd jól magad, itt leszek, ha kellek.');
  stageSay(r,`<button class="primary block" data-a="stageClose">Rendben</button>`);
 }
+/* Indulási nap: ma, ha ma reggel már volt mérés, különben holnap. Visszafelé beszámítható minden közvetlenül előtte lévő nap,
+   amelyhez van reggeli mérés és naplózott étkezés (vagy böjtnap). A beszámított napokat a felhasználó jóváhagyja mint teljes napot. */
+function mtestBase(){const t=dkey();return weightOn(t)!=null?t:addDays(t,1);}
+function mtestBackDays(){
+ const out=[];let k=addDays(mtestBase(),-1);
+ for(let i=0;i<14;i++){const d=S.days[k];if(weightOn(k)==null||!d||!((d.food||[]).length||d.fast))break;
+  out.push({k,kcal:(d.food||[]).reduce((a,f)=>a+(f.kcal||0),0),w:weightOn(k),complete:!!d.complete});k=addDays(k,-1);}
+ return out;
+}
+function mtestBackCard(){
+ const bd=mtestBackDays();if(!bd.length)return '';
+ const opts=[['0','Nem']].concat(bd.map((x,i)=>[String(i+1),`${i+1} nap`]));
+ return `<div class="card"><div class="label">Korábbi napok beszámítása</div>
+  <div class="small">Ezekhez a napokhoz van reggeli mérés és naplózott étkezés. Ha mindent beírtál, beszámítom őket, így hamarabb kész a teszt.</div>
+  <ul class="list small" style="margin-top:6px">${bd.map(x=>`<li><div class="grow">${dateLong(x.k)}</div><div>${dec(x.w)} kg · ${fmt(x.kcal)} kcal${x.complete?' · ✓':''}</div></li>`).join('')}</ul>
+  <div style="margin-top:8px">${seg('mtback',opts,String(bd.length),'mini')}</div>
+  <div class="hint">Csak akkor számítsd be, ha azokon a napokon tényleg mindent felírtál. A hiányos nap hamis eredményt ad.</div></div>`;
+}
 function mtestIntro(){
  stageOpen('cross','sm');
  stageSay(`Csináljunk egy fenntartási tesztet! A következő napokban:\n\n• mindent beírsz, amit megeszel, és este lezárod a napot a „Mindent beírtam ma” gombbal;\n• a lépésszámod nagyjából ugyanannyi minden nap;\n• a vízivásod és a sóbeviteled is egyenletes. Ezeket nem kell az appba írnod, csak tartsd őket állandó szinten;\n• 22:00 után már nem eszel, hogy az emésztés súlya ne torzítson;\n• minden reggel megméred magad: éhgyomorra, WC után, az első pohár víz előtt.\n\nHa egy reggeli mérés vagy egy napzárás kimarad, a teszt újraindul. Az edzésnapokat 45 perces súlyzós edzésként számolom.`,
  `<div class="card"><div class="label">Teszt hossza</div>${seg('mtlen',[['14','14 nap · ajánlott'],['5','5 nap · gyors']],'14')}
   <div class="hint">14 nap: kb. ±150 kcal pontos. 5 nap: kb. ±550 kcal, mert a napi súlyingadozás elnyomja a jelet.</div></div>
-  <button class="primary block" data-a="mtestStart">Holnap reggel kezdem</button><button class="skip" data-a="stageClose">Mégse</button>`);
+  ${mtestBackCard()}
+  <button class="primary block" data-a="mtestStart">${mtestBackDays().length||mtestBase()===dkey()?'Indítás':'Holnap reggel kezdem'}</button><button class="skip" data-a="stageClose">Mégse</button>`);
 }
 function mtestFailScene(){
  const t=S.mtest;stageOpen('cross','sm');
@@ -1776,8 +1795,14 @@ document.addEventListener('click',e=>{
    $('#fa').value=String(x.lastAmount||(u==='db'?1:100)).replace('.',',');$('#fsug').innerHTML='';updateFoodPrev();const fa=$('#fa');fa.focus();fa.select();break;}
   case 'foodForget':{const x=S.foods.find(y=>y.id===v);if(!x||!confirm(x.name+' törlése a mentett ételek közül?'))return;S.foods=S.foods.filter(y=>y.id!==v);save();updateFoodSug();break;}
   case 'mtestIntro':mtestIntro();break;
-  case 'mtestStart':case 'mtestRestart':{const len=+(($('#f_mtlen')||{}).value||(S.mtest&&S.mtest.len)||14);S.mtest={start:addDays(dkey(),1),len,status:'running',created:Date.now()};save();
-   stageSay(`Rendben! Holnap reggel, ${dateLong(S.mtest.start)}, az első méréssel indulunk. ${len} napig naplózunk, és a ${len+1}. reggel jön az utolsó mérés. Hajrá!`,`<button class="primary block" data-a="stageClose">Indulás</button>`);break;}
+  case 'mtestStart':case 'mtestRestart':{const len=+(($('#f_mtlen')||{}).value||(S.mtest&&S.mtest.len)||14);
+   const bd=mtestBackDays(),nb=Math.min(bd.length,+(($('#f_mtback')||{}).value||0)),base=mtestBase(),start=addDays(base,-nb);
+   for(let i=0;i<nb;i++)day(bd[i].k).complete=true;
+   S.mtest={start,len,status:'running',created:Date.now(),back:nb};save();
+   const end=addDays(start,len),tomorrow=start>dkey();
+   stageSay(tomorrow?`Rendben! Holnap reggel, ${dateLong(start)}, az első méréssel indulunk. ${len} napig naplózunk, és ${dateLong(end)} reggelén jön az utolsó mérés. Hajrá!`
+    :`Rendben! A teszt ${dateLong(start)} óta fut${nb?`, ${nb} korábbi napot beszámítottam`:''}. Az utolsó mérés ${dateLong(end)} reggelén lesz, addig ${daysBetween(dkey(),end)} nap van hátra. Hajrá!`,`<button class="primary block" data-a="stageClose">Indulás</button>`);
+   const tr=mtestCheck();if(tr==='done')setTimeout(mtestReport,50);break;}
   case 'mtestStop':if(confirm('Megszakítod a fenntartási tesztet?')){S.mtest.status='failed';S.mtest.why='kézzel megszakítva';S.mtest.failShown=true;save();render();}break;
   case 'mtestDismiss':stageClose();break;
   case 'mtestShow':mtestReport();break;
