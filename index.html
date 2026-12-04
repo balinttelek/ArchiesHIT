@@ -157,6 +157,8 @@ body.has-av main{padding-bottom:110px}
 .fs .grow{cursor:pointer;min-height:36px;display:flex;flex-direction:column;justify-content:center}
 .fs b{font-weight:650}.fs span{font-size:12.5px;color:var(--muted)}
 .fs .add{min-height:36px;padding:4px 12px;font-size:14px;background:var(--accent);color:var(--accent-ink)}
+.upd{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:95;background:var(--accent);color:var(--accent-ink);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.upd button{background:rgba(0,0,0,.2);color:inherit;min-height:36px;padding:4px 14px}
 .grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:12px}
 .stat{background:var(--card2);border-radius:12px;padding:10px 12px}
 .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
@@ -240,7 +242,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:13px;wo
 </div></nav>
 <script>
 "use strict";
-const APP_VER='2026.12.04 · 26';
+const APP_VER='2026.12.04 · 27';
 window.addEventListener('error',e=>{try{window.__lastErr=(e.message||'')+' @'+(e.lineno||'');const t=document.getElementById('toast')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'toast',className:'toast'}));t.textContent='Hiba: '+window.__lastErr;t.hidden=false;}catch(_){}});
 const KEY='archiesHit_v1';
 const MIN_REST=48,MAX_REST=168,KCAL_FLOOR=1600,MAX_STEPS=22000,GAIN_EXTRA=150,CAL_EXTRA_H=72,GRACE_DAYS=7,MAX_BMR_ADJ=500;
@@ -1806,6 +1808,7 @@ document.addEventListener('click',e=>{
   case 'mtestStop':if(confirm('Megszakítod a fenntartási tesztet?')){S.mtest.status='failed';S.mtest.why='kézzel megszakítva';S.mtest.failShown=true;save();render();}break;
   case 'mtestDismiss':stageClose();break;
   case 'mtestShow':mtestReport();break;
+  case 'doUpdate':doUpdate();break;
   case 'viewDay':{const a=activeDay();if(+v===0)viewDay=null;else{const n=addDays(curDay(),+v);viewDay=n>=a?null:n;}render();window.scrollTo(0,0);break;}
   case 'delWeightDay':{const k=curDay();if(!confirm(dateLong(k)+' mérésének törlése?'))return;S.weights=S.weights.filter(x=>x.k!==k);save();render();break;}
   case 'dayComplete':{const k=curDay(),d=day(k);d.complete=!d.complete;if(d.complete&&S.forceOpen===k)S.forceOpen=null;save();render();if(d.complete){toast(k===dkey()?'Nap lezárva. Köszönöm!':dateLong(k)+' lezárva.');const tr=mtestCheck();if(tr==='done')mtestReport();}break;}
@@ -2070,6 +2073,14 @@ document.addEventListener('focusout',e=>{if(e.target.id==='dayNote'){save();setT
    if(isFinite(ts)&&dkey(new Date(ts))===nx&&h<6)dk.food.push(f);else keep.push(f);});dn.food=keep;}}
  t.status='running';delete t.why;delete t.failedAt;delete t.failShown;S.migMidnight=true;save();
 })();
+/* Frissítésjelző: a szerveren lévő verziót összeveti a futóval, és ha újabb van, felajánlja a frissítést. */
+async function checkUpdate(){
+ try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();const m=t.match(/APP_VER='([^']+)'/);
+  if(m&&m[1]!==APP_VER&&!document.getElementById('upd')){const d=document.createElement('div');d.className='upd';d.id='upd';
+   d.innerHTML=`<div class="grow">Új verzió érhető el<div style="font-weight:500;font-size:12.5px">${esc(m[1])}</div></div><button data-a="doUpdate">Frissítés</button>`;document.body.appendChild(d);}}catch(e){}
+}
+async function doUpdate(){save();try{if(window.caches){for(const k of await caches.keys())await caches.delete(k);}const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update();}catch(e){}location.replace(location.pathname+'?u='+Date.now());}
+setTimeout(checkUpdate,2500);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(checkUpdate,1500);});
 if(S.profile&&!S.foodsSeeded){Object.keys(S.days).sort().forEach(k=>(S.days[k].food||[]).forEach(foodRemember));S.foodsSeeded=true;save();}
 if(S.profile){if(!S.session)refreshNext();autoJournal();dailyScene();}
 render();
